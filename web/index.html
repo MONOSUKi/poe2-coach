@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="th" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>PoE2 Coach</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e0c0a; --panel: #17130f; --panel2: #1f1a14; --line: #3a2f22;
+    --gold: #d6a85a; --gold2: #f0cf8a; --text: #ece3d4; --muted: #a39580;
+    --ok: #6fcf7f; --warn: #e8b04a; --bad: #e0655a; --busy: #6fb3e0;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 20% -10%, #2a2016 0%, var(--bg) 55%) fixed;
+         color: var(--text); font: 15px/1.55 "Leelawadee UI", "Segoe UI", Tahoma, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 18px 28px; border-bottom: 1px solid var(--line);
+           background: linear-gradient(180deg, #1c1610, #120f0b); position: sticky; top: 0; z-index: 5; }
+  .logo { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; font-size: 22px;
+          background: linear-gradient(135deg, #4a3516, #1d150c); border: 1px solid var(--gold); color: var(--gold2); }
+  h1 { margin: 0; font-size: 20px; letter-spacing: .3px; color: var(--gold2); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { margin-left: auto; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 14px;
+          border: 1px solid var(--line); background: var(--panel2); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 8px currentColor; }
+  .s-ok { color: var(--ok); } .s-warn { color: var(--warn); } .s-bad { color: var(--bad); } .s-busy { color: var(--busy); }
+  .bg-ok { background: var(--ok); } .bg-warn { background: var(--warn); } .bg-bad { background: var(--bad); } .bg-busy { background: var(--busy); }
+  main { display: grid; grid-template-columns: 1.35fr 1fr; gap: 22px; padding: 22px 28px 40px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  h2 { font-size: 15px; text-transform: none; color: var(--gold); margin: 0 0 12px; letter-spacing: .4px; font-weight: 600; }
+  .card { background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line);
+          border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; }
+  .step { display: grid; grid-template-columns: 34px 1fr; gap: 12px; }
+  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+         border: 2px solid currentColor; font-size: 14px; }
+  .step-title { font-weight: 700; font-size: 16px; }
+  .detail { color: var(--muted); font-size: 13.5px; word-break: break-word; }
+  .help { margin-top: 8px; padding: 10px 12px; background: #120f0b; border-left: 3px solid var(--gold);
+          border-radius: 6px; font-size: 13.5px; color: #d8cbb6; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button { font: inherit; font-size: 14px; cursor: pointer; border-radius: 8px; padding: 7px 14px;
+           border: 1px solid var(--gold); background: linear-gradient(180deg, #4b3818, #2d210f); color: var(--gold2); }
+  button:hover { filter: brightness(1.2); }
+  button.ghost { background: transparent; border-color: var(--line); color: var(--text); }
+  input[type=text], select { font: inherit; width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+                     background: #0f0c09; color: var(--text); }
+  label.f { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+  .row { display: flex; gap: 8px; align-items: end; }
+  .row > div { flex: 1; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+  .kv b { color: var(--muted); font-weight: 500; }
+  .reply { white-space: pre-wrap; background: #120f0b; border-radius: 8px; padding: 10px 12px; border: 1px solid var(--line); min-height: 44px; }
+  .keys { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .key { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+  kbd { min-width: 46px; text-align: center; padding: 4px 8px; border-radius: 6px; background: #2b2216;
+        border: 1px solid var(--gold); color: var(--gold2); font-weight: 700; font-family: inherit; }
+  .char { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 9px 10px;
+          border-radius: 8px; border: 1px solid transparent; }
+  .char + .char { margin-top: 4px; }
+  .char.active { border-color: var(--gold); background: #241b10; }
+  .char .nm { font-weight: 700; }
+  .char .meta { color: var(--muted); font-size: 12.5px; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--gold); color: var(--gold2); margin-left: 6px; }
+  .badge.mine { border-color: var(--line); color: var(--muted); }
+  #chars button { padding: 5px 12px; font-size: 13px; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #2b2216; border: 1px solid var(--gold);
+           color: var(--gold2); padding: 10px 18px; border-radius: 10px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; }
+  .toast.show { opacity: 1; }
+  .ready-banner { border-color: #3d6b45; background: linear-gradient(180deg, #17261a, #101a12); }
+  .switch { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--busy); border-right-color: transparent;
+          border-radius: 50%; animation: r .8s linear infinite; vertical-align: -1px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">⚔</div>
+  <div>
+    <h1>PoE2 Coach</h1>
+    <div class="sub">ผู้ช่วยเล่น Path of Exile 2 ด้วยเสียง · Claude ช่วยคิด</div>
+  </div>
+  <div class="pill" id="pill"><span class="dot" id="pilldot"></span><span id="pilltext">กำลังโหลด...</span></div>
+</header>
+
+<main>
+  <section>
+    <div class="card" id="updateCard" style="display:none; border-color: var(--gold)">
+      <div class="step-title" style="color: var(--gold)">มีเวอร์ชันใหม่ <span id="updVer"></span></div>
+      <div class="detail" id="updNotes"></div>
+      <div class="detail">วิธีอัปเดต: กดดาวน์โหลด ปิดแอป (หน้าต่างดำ) แตกไฟล์ zip ทับโฟลเดอร์เดิม แล้วดับเบิลคลิก setup.bat
+        กับ start.bat ค่าตั้งและโน้ตตัวละครยังอยู่ครบ</div>
+      <div class="actions"><button onclick="act('open_update')">ดาวน์โหลดเวอร์ชันใหม่</button></div>
+    </div>
+    <div class="card ready-banner" id="readyCard" style="display:none">
+      <div class="step-title s-ok">พร้อมใช้งานแล้ว ✓</div>
+      <div class="detail">เข้าเกมแล้วกดปุ่มด้านขวาเพื่อถามได้เลย ปิดหน้าต่างนี้ได้ แอปยังทำงานอยู่ (ปิดแอปจริงที่หน้าต่างดำ)</div>
+    </div>
+    <h2>ตั้งค่า · ทำทีละข้อจากบนลงล่าง</h2>
+    <div id="steps"></div>
+  </section>
+
+  <section>
+    <h2>เลือกตัวละครที่จะเล่น</h2>
+    <div class="card">
+      <div id="chars"></div>
+      <div class="row" style="margin-top:10px">
+        <div><input type="text" id="charName" placeholder="ไม่เจอในรายการ? พิมพ์ชื่อตัวละคร"></div>
+        <button onclick="pickChar(document.getElementById('charName').value)">เล่นตัวนี้</button>
+      </div>
+      <div class="muted" style="margin-top:6px" id="charSource"></div>
+    </div>
+
+    <h2>ตอนนี้</h2>
+    <div class="card">
+      <div class="kv" id="live"></div>
+    </div>
+    <div class="card">
+      <div class="muted">คำถามล่าสุด</div>
+      <div class="reply" id="lastq">—</div>
+      <div class="muted" style="margin-top:10px">Claude ตอบ</div>
+      <div class="reply" id="lastr">—</div>
+    </div>
+
+    <h2>ปุ่มลัดในเกม</h2>
+    <div class="card"><div class="keys" id="keys"></div>
+      <div class="muted" style="margin-top:10px">Ctrl+C บนไอเทมในเกม = ให้ Claude ดูว่าควรใส่ไหม</div>
+    </div>
+
+    <h2>ตั้งค่าเพิ่มเติม</h2>
+    <div class="card" id="settings">
+      <div class="row">
+        <div><label class="f">ปุ่มพูด (กดค้าง)</label><input type="text" data-key="talk_key"></div>
+        <div><label class="f">ปุ่มให้ดูจอ</label><input type="text" data-key="snap_key"></div>
+      </div>
+      <div class="row">
+        <div><label class="f">ปุ่มซ่อน/โชว์กล่องคำตอบ</label><input type="text" data-key="overlay_key"></div>
+        <div><label class="f">ปุ่มซิงค์ของ (PoB)</label><input type="text" data-key="pob_sync_key"></div>
+      </div>
+      <div class="row">
+        <div><label class="f">โมเดลตอบตอนเล่น</label><input type="text" data-key="answer_model"></div>
+        <div><label class="f">โมเดลที่ปรึกษา</label><input type="text" data-key="advisor_model"></div>
+      </div>
+      <div class="switch"><input type="checkbox" id="tts"><label for="tts">อ่านคำตอบออกเสียง</label></div>
+      <div class="switch"><input type="checkbox" id="advisor"><label for="advisor">ใช้ที่ปรึกษา Opus กับคำถามเรื่องบิว
+        (ฉลาดกว่าแต่ช้าและกินโควต้าเยอะ ปิดไว้ถ้าโควต้าหมดบ่อย)</label></div>
+      <div class="row">
+        <div><label class="f">ความเร็วเสียงพูด</label>
+          <select id="ttsRate">
+            <option value="-15%">ช้า</option>
+            <option value="+0%">ปกติ</option>
+            <option value="+15%">เร็วนิด</option>
+            <option value="+30%">เร็ว</option>
+          </select></div>
+      </div>
+      <div class="actions">
+        <button onclick="saveSettings()">บันทึก</button>
+        <button class="ghost" onclick="act('open_notes')">เปิดโฟลเดอร์โน้ตตัวละคร</button>
+      </div>
+      <div class="muted" style="margin-top:6px">เปลี่ยนปุ่มแล้วต้องปิดแล้วเปิดแอปใหม่</div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ICON = {ok: "✓", warn: "!", bad: "✕", busy: "…"};
+let settingsLoaded = false;
+const dirty = new Set();
+
+function toast(msg) {
+  if (!msg) return;
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 4500);
+}
+
+async function act(name, body) {
+  try {
+    const r = await fetch("/api/action/" + name, {method: "POST", headers: {"Content-Type": "application/json"},
+                                                    body: JSON.stringify(body || {})});
+    const j = await r.json();
+    toast(j.message || (j.ok ? "" : "ทำไม่สำเร็จ"));
+  } catch (e) { toast("ติดต่อแอปไม่ได้ แอปอาจปิดไปแล้ว"); }
+  setTimeout(refresh, 300);
+}
+
+function saveStepInputs(stepId) {
+  const body = {};
+  document.querySelectorAll(`[data-step="${stepId}"]`).forEach(i => { body[i.dataset.key] = i.value; dirty.delete(i.dataset.key); });
+  act("save", body);
+}
+
+function renderSteps(steps) {
+  const host = $("steps");
+  const active = document.activeElement;
+  if (active && active.dataset && active.dataset.step) return;   // don't redraw while typing
+  host.innerHTML = steps.map((s, i) => {
+    const st = s.state;
+    const icon = st === "busy" ? '<span class="spin"></span>' : (i + 1);
+    const showHelp = s.help && st !== "ok";
+    const inputs = (s.inputs || []).map(inp => `
+      <label class="f">${esc(inp.label)}</label>
+      <div class="row"><div><input type="text" data-step="${s.id}" data-key="${inp.key}" value="${esc(inp.value)}"
+           oninput="dirty.add('${inp.key}')"></div>
+      <button onclick="saveStepInputs('${s.id}')">บันทึก</button></div>`).join("");
+    const actions = (s.actions || []).map((a, k) =>
+      `<button class="${k ? "ghost" : ""}" onclick="act('${a.id}')">${esc(a.label)}</button>`).join("");
+    return `<div class="card"><div class="step">
+      <div class="num s-${st}">${st === "ok" ? "✓" : icon}</div>
+      <div>
+        <div class="step-title">${esc(s.title)} <span class="s-${st}" style="font-size:13px">${st === "ok" ? "" : ICON[st] === "…" ? "" : ""}</span></div>
+        <div class="detail">${esc(s.detail)}</div>
+        ${showHelp ? `<div class="help">${esc(s.help)}</div>` : ""}
+        ${inputs}
+        ${actions ? `<div class="actions">${actions}</div>` : ""}
+      </div></div></div>`;
+  }).join("");
+}
+
+function render(d) {
+  const todo = d.steps.filter(s => s.state === "bad" || s.state === "warn").length;
+  const cs = {on: ["ok", "Claude รอฟังอยู่"], busy: ["busy", "Claude กำลังคิด..."], off: ["bad", "Claude ไม่ได้รอฟัง"]}[d.claude_state] || ["warn", ""];
+  let pill, cls;
+  if (!d.ready) { pill = "ต้องตั้งค่าอีก " + Math.max(todo, 1) + " ข้อ"; cls = "warn"; }
+  else { pill = cs[1]; cls = cs[0]; }
+  $("pilltext").textContent = pill; $("pilldot").className = "dot bg-" + cls; $("pill").className = "pill s-" + cls;
+  $("readyCard").style.display = d.ready ? "" : "none";
+  $("updateCard").style.display = d.update ? "" : "none";
+  if (d.update) { $("updVer").textContent = d.update.version + " (ตอนนี้ " + d.version + ")"; $("updNotes").textContent = d.update.notes || ""; }
+  renderSteps(d.steps);
+  renderChars(d.characters);
+  $("charSource").textContent = d.characters_source === "account"
+    ? "รายชื่อตัวละครในบัญชีของคุณ อัปเดตทุกครั้งที่ซิงค์ PoB ตัวที่ลบในเกมแล้วแอปจะลบโน้ตและบทสนทนาของตัวนั้นให้เอง"
+    : "ยังไม่ได้ซิงค์ PoB เลยใช้ชื่อจาก log ของเกมไปก่อน กดซิงค์ครั้งแรกแล้วรายชื่อจะตรงกับบัญชีของคุณ";
+
+  const g = d.game || {};
+  const rows = [];
+  if (g.name || g.cls) rows.push(["ตัวละคร", `${g.name || ""} ${g.cls ? "(" + g.cls + ")" : ""} เลเวล ${g.level ?? "?"}`]);
+  if (g.zone) rows.push(["อยู่ที่", `${g.zone} · มอนสเตอร์เลเวล ${g.area_level ?? "?"}`]);
+  if (d.character && d.character.pob) rows.push(["PoB", d.character.pob]);
+  rows.push(["โหมด", d.mode === "auto" ? "อัตโนมัติ (Sonnet ตอบ, Opus เป็นที่ปรึกษา)" : "ตอบผ่านแชท Claude Code"]);
+  if (d.last_error) rows.push(["ปัญหาล่าสุด", `<span class="s-bad">${esc(d.last_error)}</span>`]);
+  $("live").innerHTML = rows.map(([k, v]) => `<b>${esc(k)}</b><div>${k === "ปัญหาล่าสุด" ? v : esc(v)}</div>`).join("");
+  $("lastq").textContent = d.last_question || "—";
+  $("lastr").textContent = d.last_reply || "—";
+
+  const k = d.keys;
+  $("keys").innerHTML = [[k.talk_key, "กดค้างแล้วพูดถาม"], [k.snap_key, "ให้ Claude ดูจอ"],
+                         [k.overlay_key, "ซ่อน/โชว์คำตอบ"], [k.pob_sync_key, "ซิงค์ของ (อยู่ในเมือง)"]]
+    .map(([key, txt]) => `<div class="key"><kbd>${esc(key)}</kbd><span>${esc(txt)}</span></div>`).join("");
+
+  if (!settingsLoaded) {
+    document.querySelectorAll("#settings input[data-key]").forEach(i => i.value = d.settings[i.dataset.key] ?? "");
+    $("tts").checked = !!d.settings.tts_enabled;
+    $("advisor").checked = d.settings.use_advisor !== false;
+    $("ttsRate").value = d.settings.tts_rate || "+0%";
+    settingsLoaded = true;
+  }
+}
+
+function pickChar(name) {
+  name = (name || "").trim();
+  if (!name) { toast("ใส่ชื่อตัวละครก่อน"); return; }
+  act("select_character", {name});
+}
+
+function renderChars(list) {
+  if (!list || !list.length) { $("chars").innerHTML = '<div class="muted">ยังไม่มีรายชื่อตัวละคร กดซิงค์ตอนนี้ในขั้นตอน Path of Building หรือพิมพ์ชื่อด้านล่าง</div>'; return; }
+  $("chars").innerHTML = list.map(c => `
+    <div class="char ${c.active ? "active" : ""}">
+      <div><span class="nm">${esc(c.name)}</span>
+        ${c.active ? '<span class="badge">กำลังเล่น</span>' : ""}
+        <div class="meta">${esc(c.cls || "?")}${c.level ? " · เลเวล " + c.level : ""}${c.league ? " · " + esc(c.league) : ""}${c.seen ? " · เล่นล่าสุด " + esc(c.seen.slice(0, 10)) : ""}</div></div>
+      ${c.active ? "" : `<button class="ghost" data-name="${esc(c.name)}" onclick="pickChar(this.dataset.name)">เล่นตัวนี้</button>`}
+    </div>`).join("");
+}
+
+function saveSettings() {
+  const body = {tts_enabled: $("tts").checked, tts_rate: $("ttsRate").value, use_advisor: $("advisor").checked};
+  document.querySelectorAll("#settings input[data-key]").forEach(i => body[i.dataset.key] = i.value.trim());
+  act("save", body);
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/status", {cache: "no-store"});
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    render(d);
+  } catch (e) {
+    $("pilltext").textContent = "แอปปิดอยู่ (เปิด start.bat)"; $("pilldot").className = "dot bg-bad"; $("pill").className = "pill s-bad";
+  }
+}
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# personal data: never published
+config.json
+characters/
+captures/
+.dashboard-profile/
+TODO.md
+
+# built / installed locally
+.venv/
+python/
+dist/
+__pycache__/
+*.pyc
