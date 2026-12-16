@@ -131,7 +131,10 @@ def run_claude(prompt: str, cfg: dict, session_id: str | None = None, timeout: f
     use_advisor = cfg.get("use_advisor", True)
     system = PROMPT_FILE.read_text(encoding="utf-8")
     tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Edit(characters/**)", "Write(characters/**)"]
-    args = [exe, "-p", "--output-format", "stream-json", "--verbose",
+    # --strict-mcp-config with no --mcp-config: none of the player's MCP servers or claude.ai connectors
+    # (Google Drive, ...) are loaded. The coach doesn't need them, and their notices leaked into replies.
+    args = [exe, "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+            "--disable-slash-commands",
             "--model", cfg.get("answer_model", "claude-sonnet-5-5")]
     if use_advisor:
         agents = {"advisor": {
@@ -150,8 +153,9 @@ def run_claude(prompt: str, cfg: dict, session_id: str | None = None, timeout: f
     if session_id:
         args += ["--resume", session_id]
 
+    env = dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false")
     proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            cwd=str(BASE), creationflags=NO_WINDOW)
+                            cwd=str(BASE), creationflags=NO_WINDOW, env=env)
     result: dict = {}
     err_chunks: list[bytes] = []
     told = [False]
@@ -201,6 +205,17 @@ def run_claude(prompt: str, cfg: dict, session_id: str | None = None, timeout: f
 
 
 CHARACTERS = BASE / "characters"
+
+
+_SYSTEM_NOISE = re.compile(r"mcp__|deferred tools?|no longer available in this session|system-reminder|"
+                           r"tool definitions|ToolSearch", re.I)
+
+
+def clean_reply(text: str) -> str:
+    """Drop paragraphs that are Claude Code housekeeping notices rather than words for the player."""
+    paras = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    kept = [p for p in paras if not _SYSTEM_NOISE.search(p)]
+    return "\n\n".join(kept).strip()
 
 
 def build_prompt(captures: list[dict], context: str = "") -> str:
@@ -337,7 +352,7 @@ class Driver:
                 cleanup.record_session(self.session_id, self.cfg.get("active_character", ""))
             except Exception as exc:
                 print(f"[claude] record session: {exc}")
-            text = str(data.get("result", "")).strip()
+            text = clean_reply(str(data.get("result", "")))
             if text and text != SILENT and not text.startswith(SILENT):
                 reply_file.write_text(text, encoding="utf-8")
             needs_reply = any(c.get("type") != "event" for c in caps)
