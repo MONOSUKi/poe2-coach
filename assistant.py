@@ -893,7 +893,7 @@ class App:
             level, cls = int(m.group(4)), m.group(3)
             if names and m.group(2) != self.cfg.get("active_character"):
                 # one of the player's own characters levelled up: they switched characters
-                self.set_active_character(m.group(2), sync=False)
+                self.set_active_character(m.group(2), sync=False, cls=cls)
             self.send_event("level_up", {"level": level, "cls": cls, "who": m.group(2)},
                             f"ขึ้นเลเวล {level} แล้ว ให้ Claude ดูว่ามีอะไรต้องทำ")
             return
@@ -1020,13 +1020,15 @@ class App:
         self.cfg["characters"] = chars
         dashboard.save_config({"characters": chars})
 
-    def set_active_character(self, name: str, sync: bool = True) -> None:
+    def set_active_character(self, name: str, sync: bool = True, cls: str = "") -> None:
         """Switch the character being played: notes file, PoB import and a fresh Claude session."""
         import dashboard
         name = name.strip()
         if not name:
             return
         found = next((c for c in list_characters(self.cfg["client_log"]) if c["name"] == name), {})
+        if cls and not found.get("cls"):
+            found = dict(found, cls=cls)
         self.cfg["active_character"] = name
         mine = list(self.cfg.get("my_characters") or [])
         if name not in mine:
