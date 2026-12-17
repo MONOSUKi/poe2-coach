@@ -4,6 +4,7 @@ characters/
 captures/
 .dashboard-profile/
 TODO.md
+ggg-oauth-request.md
 
 # built / installed locally
 .venv/
