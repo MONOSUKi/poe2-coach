@@ -969,7 +969,7 @@ class App:
                 self.send_event(*town_event)
             return
         if self.cfg["tts_enabled"]:
-            self.tts_q.put("ขอซิงค์ของแป๊บนึง อย่าเพิ่งขยับเมาส์")
+            self.tts_q.put("ซิงค์ของนะ จอจะกระพริบแป๊บนึง")
         ok = self.pob_sync("auto")
         if not ok:
             self.auto_sync_after = time.time() + 30 * 60   # don't retry on every town visit
@@ -1013,7 +1013,7 @@ class App:
             return False
         try:
             import pob_sync
-            self.status("🔄 กำลังซิงค์ของผ่าน Path of Building (ประมาณ 15 วินาที อย่าเพิ่งขยับเมาส์)")
+            self.status("🔄 กำลังซิงค์ของผ่าน Path of Building (ประมาณ 15 วินาที PoB จะเด้งขึ้นมาแวบๆ ไม่กี่ครั้ง)")
             active = self.cfg.get("active_character", "")
             known = (self.cfg.get("characters") or {}).get(active, {})
             data = pob_sync.sync(self.cfg["pob_exe"], log=lambda m: print(f"[PoB] {m}"),

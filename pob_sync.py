@@ -214,6 +214,17 @@ def _read_character_list(path: Path, since: float) -> list[dict] | None:
     return [c for c in out if c["name"] and (c.get("realm") in (None, "poe2", "pc2"))] or None
 
 
+def _character_reply(path: Path, since: float) -> bool:
+    """True once PoB has saved a character reply (gear, skills and passives) newer than `since`."""
+    try:
+        if path.stat().st_mtime < since:
+            return False
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("character"), dict)
+
+
 def name_hash(name: str) -> str:
     """PoB remembers the imported character as sha1(name)."""
     return hashlib.sha1(name.encode("utf-8")).hexdigest()
@@ -298,7 +309,6 @@ POS_IMPORT_TAB = (66, 69)
 POS_START = (746, 98)        # "Start" = fetch the character list (realm already PoE2)
 POS_IMPORT_TREE = (462, 170)
 POS_IMPORT_ITEMS = (432, 207)
-STATUS_BOX = (318, 62, 760, 78)  # "Character import status: ..." line
 
 
 def _windows() -> list[tuple[int, str]]:
@@ -343,8 +353,12 @@ def _pob_scale() -> float | None:
 
 
 class _Driver:
-    def __init__(self, hwnd: int):
+    """Drives PoB in short flashes: PoB comes to the front only for a click or key press (well under a
+    second), then the window the player had in front and the mouse go back. PoB keeps working behind it."""
+
+    def __init__(self, hwnd: int, back_window: int = 0, back_cursor: tuple[int, int] | None = None):
         self.hwnd = hwnd
+        self.back_window, self.back_cursor = back_window, back_cursor
         self.scale = _pob_scale() or user32.GetDpiForWindow(hwnd) / 96 or 1.0
 
     def origin(self) -> tuple[int, int]:
@@ -356,27 +370,40 @@ class _Driver:
         ox, oy = self.origin()
         return int(ox + x * self.scale), int(oy + y * self.scale)
 
-    def focus(self) -> None:
-        user32.ShowWindow(self.hwnd, SW_MAXIMIZE)
+    @staticmethod
+    def _bring(hwnd: int) -> None:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
         # Windows only lets the foreground app hand over focus; a tap of Alt unlocks it.
         user32.keybd_event(VK_MENU, 0, 0, 0)
         user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
-        user32.SetForegroundWindow(self.hwnd)
-        time.sleep(0.4)
+        user32.SetForegroundWindow(hwnd)
+
+    def flash(self, *steps) -> None:
+        """Bring PoB to the front, run the steps (each a callable), then hand the screen back."""
+        self._bring(self.hwnd)
+        time.sleep(0.15)
+        try:
+            for step in steps:
+                step()
+        finally:
+            if self.back_cursor:
+                user32.SetCursorPos(*self.back_cursor)
+            if self.back_window and self.back_window != self.hwnd:
+                self._bring(self.back_window)
 
     def click(self, pos: tuple[float, float]) -> None:
-        if user32.GetForegroundWindow() != self.hwnd:
-            self.focus()
+        """Click while PoB is in front. PoB reads the real mouse position on its next frame, so the
+        mouse stays there a moment after the click."""
         x, y = self.to_screen(*pos)
         user32.SetCursorPos(x, y)
         time.sleep(0.08)
         user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         time.sleep(0.05)
         user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        time.sleep(0.2)
 
     def key(self, vk: int, ctrl: bool = False) -> None:
-        if user32.GetForegroundWindow() != self.hwnd:
-            self.focus()
         if ctrl:
             user32.keybd_event(VK_CONTROL, 0, 0, 0)
         user32.keybd_event(vk, 0, 0, 0)
@@ -384,28 +411,7 @@ class _Driver:
         user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
         if ctrl:
             user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
-
-    def status(self) -> tuple[str, str]:
-        """('ok'|'error'|'other', hash) read from the colour of PoB's import-status line."""
-        import mss
-        x0, y0 = self.to_screen(STATUS_BOX[0], STATUS_BOX[1])
-        x1, y1 = self.to_screen(STATUS_BOX[2], STATUS_BOX[3])
-        with getattr(mss, "MSS", mss.mss)() as sct:
-            shot = sct.grab({"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0})
-        raw = shot.rgb
-        green = warn = 0
-        for i in range(0, len(raw), 3):
-            r, g, b = raw[i], raw[i + 1], raw[i + 2]
-            if g > 180 and r < 120 and b < 170:
-                green += 1          # PoB "POSITIVE" green: ...successfully imported
-            elif r > 180 and g < 170 and b < 90:
-                warn += 1           # orange/red: Not authenticated / errors
-        digest = hashlib.md5(raw).hexdigest()
-        if green > 25:
-            return "ok", digest
-        if warn > 25:
-            return "error", digest
-        return "other", digest
+        time.sleep(0.15)
 
 
 def _wait(pred, timeout: float, step: float = 0.3):
@@ -445,10 +451,20 @@ def sync(exe: str = "", log=print, character: str = "", league: str = "", _retry
     account = None
 
     log("เปิด Path of Building...")
-    proc = subprocess.Popen([str(exe_path)], cwd=str(exe_path.parent))
+    # start PoB minimized and without taking focus; it comes forward only for the short flashes
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 7   # SW_SHOWMINNOACTIVE
+    proc = subprocess.Popen([str(exe_path)], cwd=str(exe_path.parent), startupinfo=si)
     hwnd = None
     try:
-        got = _wait(lambda: next((h for h, t in _windows() if " - Path of Building" in t), None), 60, 0.5)
+        def main_window():
+            # PoB's loading window grabs the screen while it starts: keep giving it back to the player
+            fg = user32.GetForegroundWindow()
+            if prev_window and fg != prev_window and _title(fg).endswith("Path of Building (PoE2)"):
+                _Driver._bring(prev_window)
+            return next((h for h, t in _windows() if " - Path of Building" in t), None)
+        got = _wait(main_window, 60, 0.1)
         if not got:
             raise SyncError("PoB เปิดไม่ขึ้นภายในหนึ่งนาที ลองเปิด PoB เองดูว่ามีอะไรค้างอยู่ไหม เช่นหน้าต่างอัปเดต")
         hwnd = got
@@ -457,9 +473,14 @@ def sync(exe: str = "", log=print, character: str = "", league: str = "", _retry
             raise SyncError(
                 f"PoB เปิดบิวอื่นอยู่ ({title.split(' - ')[0]}) เปิด PoB แล้วเลือกบิว {BUILD_NAME} "
                 "ทิ้งไว้ ปิด PoB แล้วกดซิงค์ใหม่")
-        drv = _Driver(hwnd)
-        drv.focus()
-        time.sleep(1.0)
+        resp = exe_path.parent / API_RESPONSE
+        back = (prev_cursor.x, prev_cursor.y)
+        drv = _Driver(hwnd, prev_window, back)
+        # PoB opens in front: maximize it (the buttons need room), then give the screen back at once
+        time.sleep(1.0)               # let it finish drawing the build
+        # maximize (the buttons need room) and open the Import tab in one flash
+        drv.flash(lambda: user32.ShowWindow(hwnd, SW_MAXIMIZE), lambda: time.sleep(0.25),
+                  lambda: drv.click(POS_IMPORT_TAB))
         r = wt.RECT()
         user32.GetClientRect(hwnd, ctypes.byref(r))
         if r.right / drv.scale < POS_START[0] + 40 or r.bottom / drv.scale < POS_IMPORT_ITEMS[1] + 40:
@@ -467,48 +488,46 @@ def sync(exe: str = "", log=print, character: str = "", league: str = "", _retry
                 f"หน้าจอเล็กเกินไปสำหรับ PoB ที่ขยาย {round(drv.scale * 100)}% ปุ่มที่ต้องกดอยู่นอกจอ "
                 "เปิด PoB ไปที่ Options ตั้ง Display scaling ให้เล็กลง (เช่น 100%) หรือลดการขยายของ Windows "
                 "(Settings > Display > Scale) แล้วกดซิงค์ใหม่")
-        drv.click(POS_IMPORT_TAB)
 
-        # PoB refreshes its login at start-up; "Start" then fetches the character
-        # list and re-selects the character saved in the build.
+        # PoB refreshes its login at start-up; "Start" then fetches the character list and re-selects
+        # the character saved in the build. Each reply lands in poe_api_response.json, so the waiting
+        # happens with the game in front.
         log("รอ PoB ล็อกอินและโหลดรายชื่อตัวละคร...")
         time.sleep(1.5)
-        state = None
-        for attempt in range(10):     # up to ~30 s
-            if attempt >= 4 and drv.status()[0] == "error":
-                break                 # still orange/red after ~10 s: not signed in
-            if attempt % 3 == 0:
-                drv.click(POS_START)
-                time.sleep(1.0)
-                if account is None:   # grab the character list before the imports overwrite the file
-                    account = _wait(lambda: _read_character_list(exe_path.parent / API_RESPONSE, launched), 5, 0.25)
-                    if account:
-                        ACCOUNT.write_text(json.dumps({"synced": datetime.now().isoformat(timespec="seconds"),
-                                                       "characters": account}, ensure_ascii=False, indent=1),
-                                           encoding="utf-8")
-            drv.click(POS_IMPORT_TREE)
-            time.sleep(0.7)
-            drv.key(VK_RETURN)        # confirm "Importing the passive tree will overwrite..."
-            state = _wait(lambda: (lambda s: s if s[0] in ("ok", "error") else None)(drv.status()), 2.5, 0.25)
-            if state and state[0] == "ok":
+        for _ in range(3):
+            asked = time.time()
+            drv.flash(lambda: drv.click(POS_START))
+            account = _wait(lambda: _read_character_list(resp, asked), 8, 0.25)
+            if account:
                 break
-        if not state or state[0] != "ok":
+        if not account:
             raise SyncError(
                 "PoB ยังไม่ได้ล็อกอินบัญชี Path of Exile หรือล็อกอินหมดอายุ เปิด PoB ไปที่ Import/Export Build "
                 f"กด Authorize with Path of Exile แล้วล็อกอิน เปิดบิว {BUILD_NAME} ทิ้งไว้ แล้วกดซิงค์ใหม่"
                 + _layout_hint(exe_path))
-        tree_hash = state[1]
+        ACCOUNT.write_text(json.dumps({"synced": datetime.now().isoformat(timespec="seconds"),
+                                       "characters": account}, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+        time.sleep(0.5)
+
+        log("ดึงพาสซีฟ...")
+        asked = time.time()
+        # Enter confirms "Importing the passive tree will overwrite..."
+        drv.flash(lambda: drv.click(POS_IMPORT_TREE), lambda: time.sleep(0.3), lambda: drv.key(VK_RETURN))
+        if not _wait(lambda: _character_reply(resp, asked), 15, 0.25):
+            raise SyncError("ดึงพาสซีฟจาก PoB ไม่สำเร็จ อาจเพราะ GGG จำกัดจำนวนครั้ง รอสักนาทีแล้วกดซิงค์ใหม่"
+                            + _layout_hint(exe_path))
+        time.sleep(0.8)
 
         log("ดึงของและสกิล...")
-        drv.click(POS_IMPORT_ITEMS)
-        items_ok = _wait(lambda: (lambda s: s[0] == "ok" and s[1] != tree_hash)(drv.status()), 15, 0.25)
-        if not items_ok:
+        asked = time.time()
+        drv.flash(lambda: drv.click(POS_IMPORT_ITEMS))
+        if not _wait(lambda: _character_reply(resp, asked), 15, 0.25):
             raise SyncError("ดึงของจาก PoB ไม่สำเร็จ อาจเพราะ GGG จำกัดจำนวนครั้ง รอสักนาทีแล้วกดซิงค์ใหม่"
                             + _layout_hint(exe_path))
-        time.sleep(0.5)
-        drv.key(VK_RETURN)            # closes an "Unrecognised Gems" message, if PoB showed one
-        time.sleep(0.3)
-        drv.key(VK_S, ctrl=True)
+        time.sleep(1.0)               # PoB builds the items from the reply
+        # Enter closes an "Unrecognised Gems" message, if PoB showed one; then save
+        drv.flash(lambda: drv.key(VK_RETURN), lambda: time.sleep(0.2), lambda: drv.key(VK_S, ctrl=True))
         if not _wait(lambda: target.stat().st_mtime > before, 10, 0.25):
             raise SyncError("PoB ไม่ยอมบันทึกไฟล์ ลองเปิด PoB แล้วกด Save เอง" + _layout_hint(exe_path))
         log("ซิงค์เสร็จ")

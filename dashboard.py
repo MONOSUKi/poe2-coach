@@ -211,7 +211,7 @@ class Dashboard:
                 ("แอปเปิด PoB ดึงของให้เองตอนเปิดแอป และตอนเข้าเมืองหรือ Hideout หลังขึ้นเลเวลหรือทุก 10 นาที "
                  if cfg.get("pob_auto_sync", True) else "แอปเปิด PoB ดึงของให้เองตอนเปิดแอป ")
                 + f"กด {cfg.get('pob_sync_key', 'f11').upper()} ในเกมเพื่อซิงค์ทันที "
-                "(ประมาณ 15 วินาที ทำตอนอยู่ในเมือง) ถ้าขึ้นว่ายังไม่ได้ล็อกอิน ให้กด เปิด PoB แล้วกด "
+                "(ประมาณ 15 วินาที PoB เด้งขึ้นมาแวบๆ รวมไม่ถึง 4 วินาที) ถ้าขึ้นว่ายังไม่ได้ล็อกอิน ให้กด เปิด PoB แล้วกด "
                 "Authorize with Path of Exile",
                 [{"id": "sync_pob", "label": "ซิงค์ตอนนี้"}, {"id": "open_pob", "label": "เปิด PoB"}]))
 
@@ -400,7 +400,7 @@ class Dashboard:
             self.chars_cache = (0.0, ([], "log"))
             msg = f"เลือกตัว {who} แล้ว"
             if self.app.cfg.get("pob_sync") and (body or {}).get("sync", True):
-                msg += " กำลังซิงค์ของจาก PoB (ประมาณ 15 วินาที อย่าเพิ่งขยับเมาส์)"
+                msg += " กำลังซิงค์ของจาก PoB (ประมาณ 15 วินาที PoB จะเด้งขึ้นมาแวบๆ)"
             return {"ok": True, "message": msg}
         if name == "open_update":
             info = self.update_info() or {}
