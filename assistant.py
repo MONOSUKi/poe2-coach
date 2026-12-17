@@ -86,6 +86,8 @@ DEFAULTS = {
     "delete_unanswered_minutes": 30,    # -1 = never delete unanswered screenshots
     "pob_sync": True,                   # sync gear/passives through Path of Building when the app starts
     "pob_sync_key": "f11",              # press to sync again (opens PoB for ~15 s, so do it in town)
+    "pob_auto_sync": True,              # sync by itself on entering a town or hideout after a level-up / a while
+    "pob_auto_sync_minutes": 10,        # ...or when the last sync is older than this
     "pob_exe": "",                      # "" = the default PoB (PoE2) install folder
     "claude_mode": "auto",              # auto = the app runs Claude Code itself; manual = type "เริ่ม" in a session
     "answer_model": "claude-sonnet-5-5",  # answers while playing
@@ -240,7 +242,9 @@ def looks_like_item(text: str) -> bool:
 
 
 SAMPLE_RATE = 16000
-THAI_VOICES = ["th-TH-NiwatNeural", "th-TH-PremwadeeNeural"]
+# Voices that read Thai with English game terms mixed in. (th-TH-PremwadeeNeural, the female Thai voice,
+# refuses most sentences on the free service and any English word, so it is not offered.)
+THAI_VOICES = ["th-TH-NiwatNeural", "en-US-EmmaMultilingualNeural", "en-US-AvaMultilingualNeural"]
 
 
 def load_config() -> dict:
@@ -388,6 +392,9 @@ class App:
         self.pob_busy = threading.Lock()
         self.party: set[str] | None = None   # other players seen entering the area (loaded on first need)
         self.pob_last: dict = {}
+        self.last_sync_ok = 0.0
+        self.changed_since_sync = True       # a level-up (new passive point, gem level) since the last sync
+        self.auto_sync_after = 0.0          # no automatic sync before this time (after a failed one)
         self.last_question = ""
         self.last_reply_text = ""
         self.last_error = ""
@@ -684,8 +691,8 @@ class App:
                     pass
 
     def _synthesize(self, edge_tts, text: str, mp3: Path) -> None:
-        """Try the configured voice, then the other Thai voice (the service sometimes
-        refuses one voice with NoAudioReceived)."""
+        """Try the configured voice, then the others (the service sometimes refuses one voice with
+        NoAudioReceived)."""
         voices = [self.cfg["tts_voice"]] + [v for v in THAI_VOICES if v != self.cfg["tts_voice"]]
         last_exc: Exception | None = None
         for voice in voices:
@@ -891,6 +898,7 @@ class App:
                 # never seen entering the area as another player: a character the player just made
                 print(f"[log] ตัวใหม่ของผู้เล่น: {m.group(2)}")
             level, cls = int(m.group(4)), m.group(3)
+            self.changed_since_sync = True
             if names and m.group(2) != self.cfg.get("active_character"):
                 # one of the player's own characters levelled up: they switched characters
                 self.set_active_character(m.group(2), sync=False, cls=cls)
@@ -913,19 +921,61 @@ class App:
             self.pending_area = None
             zone = m.group(2)
             act = code.split("_")[0]
-            if not re.fullmatch(r"G\d+", act):
-                return  # hideouts, maps and other non-campaign areas
-            if self.current_act and act != self.current_act:
-                self.send_event("new_act", {"zone": zone, "area_code": code, "area_level": area_level,
-                                            "previous_act": self.current_act},
-                                f"เข้า Act ใหม่ ({zone})")
-            elif code.endswith("_town") and \
-                    time.time() - self.last_town_alert > self.cfg["town_alert_minutes"] * 60:
-                self.last_town_alert = time.time()
-                self.send_event("town", {"zone": zone, "area_code": code}, f"เข้าเมือง {zone}")
-            self.current_act = act
+            safe = code.endswith("_town") or code.startswith("Hideout")  # no monsters: PoB may take the screen
+            town_event = None
+            if re.fullmatch(r"G\d+", act):   # campaign; hideouts and maps get no act/town alerts
+                if self.current_act and act != self.current_act:
+                    self.send_event("new_act", {"zone": zone, "area_code": code, "area_level": area_level,
+                                                "previous_act": self.current_act},
+                                    f"เข้า Act ใหม่ ({zone})")
+                elif code.endswith("_town") and \
+                        time.time() - self.last_town_alert > self.cfg["town_alert_minutes"] * 60:
+                    self.last_town_alert = time.time()
+                    town_event = ("town", {"zone": zone, "area_code": code}, f"เข้าเมือง {zone}")
+                self.current_act = act
+            if safe and self._auto_sync_due():
+                # sync first, so Claude's town advice sees the gear and passives as they are now
+                threading.Thread(target=self._auto_sync, args=(town_event,), daemon=True).start()
+            elif town_event:
+                self.send_event(*town_event)
 
     # ---------- Path of Building sync ----------
+    def _gem_data(self) -> None:
+        """data/gems.md: gem tiers and level requirements from PoB, so Claude looks them up."""
+        try:
+            import gem_data
+            gem_data.build(self.cfg["pob_exe"])
+        except Exception as exc:
+            print(f"[gems] {exc}")
+
+    def _auto_sync_due(self) -> bool:
+        c = self.cfg
+        if not (c["pob_sync"] and c["pob_auto_sync"]) or self.pob_busy.locked():
+            return False
+        now = time.time()
+        if now < self.auto_sync_after:
+            return False
+        return self.changed_since_sync or now - self.last_sync_ok > c["pob_auto_sync_minutes"] * 60
+
+    def _auto_sync(self, town_event: tuple | None) -> None:
+        """Entered a town or hideout: wait for the loading screen, then sync while the player is safe."""
+        time.sleep(4)
+        for _ in range(40):       # wait while the player is talking or has the game in the background
+            if self._game_in_front() and not self.recording:
+                break
+            time.sleep(0.5)
+        else:
+            if town_event:
+                self.send_event(*town_event)
+            return
+        if self.cfg["tts_enabled"]:
+            self.tts_q.put("ขอซิงค์ของแป๊บนึง อย่าเพิ่งขยับเมาส์")
+        ok = self.pob_sync("auto")
+        if not ok:
+            self.auto_sync_after = time.time() + 30 * 60   # don't retry on every town visit
+        if town_event:
+            self.send_event(*town_event)
+
     def _game_in_front(self) -> bool:
         user32 = ctypes.windll.user32
         hwnd = user32.GetForegroundWindow()
@@ -957,10 +1007,10 @@ class App:
             print(f"[PoB] manual fallback: {exc}")
             return False
 
-    def pob_sync(self, reason: str) -> None:
+    def pob_sync(self, reason: str) -> bool:
         """Run in a thread: drive PoB to re-import the character, then report in the overlay."""
         if not self.pob_busy.acquire(blocking=False):
-            return
+            return False
         try:
             import pob_sync
             self.status("🔄 กำลังซิงค์ของผ่าน Path of Building (ประมาณ 15 วินาที อย่าเพิ่งขยับเมาส์)")
@@ -979,15 +1029,20 @@ class App:
             self.status(f"✅ ซิงค์ของแล้ว: {info.get('ascendClassName', '')} เลเวล {info.get('level', '?')}, "
                         f"ของ {len(data['gear'])} ชิ้น, พาสซีฟ {data['tree'].get('points', 0)} จุด")
             beep(880)
+            self.last_sync_ok, self.changed_since_sync = time.time(), False
+            self._gem_data()   # PoB may have updated itself for a new game patch
+            return True
         except Exception as exc:
             msg = str(exc) if exc.__class__.__name__ == "SyncError" else f"ซิงค์ไม่สำเร็จ: {exc}"
             print(f"[PoB] {reason}: {msg}")
             if self._pob_manual_fallback():
-                return
+                self.last_sync_ok, self.changed_since_sync = time.time(), False
+                return True
             self.pob_last = {"error": msg}
             self.ui_q.put(("reply", f"⚠ ซิงค์ของไม่สำเร็จ\n{msg}"))
             if self.cfg["tts_enabled"]:
                 self.tts_q.put(f"ซิงค์ของไม่สำเร็จ {msg}")
+            return False
         finally:
             self.pob_busy.release()
 
@@ -1061,6 +1116,7 @@ class App:
         threading.Thread(target=self._load_model, daemon=True).start()
         threading.Thread(target=self._watch_replies, daemon=True).start()
         threading.Thread(target=self._tts_worker, daemon=True).start()
+        threading.Thread(target=self._gem_data, daemon=True).start()
         keyboard.on_press_key(self.cfg["talk_key"], self.on_talk_down)
         keyboard.on_release_key(self.cfg["talk_key"], self.on_talk_up)
         keyboard.on_press_key(self.cfg["snap_key"], self.on_snap)
@@ -1093,7 +1149,9 @@ class App:
             keyboard.on_press_key(self.cfg["pob_sync_key"], self.on_pob_key)
         if self.cfg["pob_sync"]:
             if self._game_in_front():
-                self.status(f"เกมเปิดอยู่ เลยยังไม่ซิงค์ของ กด {self.cfg['pob_sync_key'].upper()} ตอนอยู่ในเมืองเพื่อซิงค์")
+                self.status("เกมเปิดอยู่ เลยยังไม่ซิงค์ของ จะซิงค์เองตอนเข้าเมืองหรือ Hideout"
+                            if self.cfg["pob_auto_sync"] else
+                            f"เกมเปิดอยู่ เลยยังไม่ซิงค์ของ กด {self.cfg['pob_sync_key'].upper()} ตอนอยู่ในเมืองเพื่อซิงค์")
             else:
                 threading.Timer(2.0, self.pob_sync, args=("startup",)).start()
         print("ปิดโปรแกรม: ปิดหน้าต่างดำนี้")

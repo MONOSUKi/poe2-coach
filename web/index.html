@@ -144,9 +144,17 @@
         <div><label class="f">โมเดลที่ปรึกษา</label><input type="text" data-key="advisor_model"></div>
       </div>
       <div class="switch"><input type="checkbox" id="tts"><label for="tts">อ่านคำตอบออกเสียง</label></div>
+      <div class="switch"><input type="checkbox" id="autoSync"><label for="autoSync">ซิงค์ของเองตอนเข้าเมืองหรือ Hideout
+        (หลังขึ้นเลเวล หรือทุก 10 นาที PoB จะเด้งขึ้นมาประมาณ 15 วินาที)</label></div>
       <div class="switch"><input type="checkbox" id="advisor"><label for="advisor">ใช้ที่ปรึกษา Opus กับคำถามเรื่องบิว
         (ฉลาดกว่าแต่ช้าและกินโควต้าเยอะ ปิดไว้ถ้าโควต้าหมดบ่อย)</label></div>
       <div class="row">
+        <div><label class="f">เสียงพูด</label>
+          <select id="ttsVoice">
+            <option value="th-TH-NiwatNeural">ผู้ชาย (ไทย)</option>
+            <option value="en-US-EmmaMultilingualNeural">ผู้หญิง Emma (อ่านอังกฤษชัด)</option>
+            <option value="en-US-AvaMultilingualNeural">ผู้หญิง Ava (อ่านอังกฤษชัด)</option>
+          </select></div>
         <div><label class="f">ความเร็วเสียงพูด</label>
           <select id="ttsRate">
             <option value="-15%">ช้า</option>
@@ -250,7 +258,7 @@ function render(d) {
 
   const k = d.keys;
   $("keys").innerHTML = [[k.talk_key, "กดค้างแล้วพูดถาม"], [k.snap_key, "ให้ Claude ดูจอ"],
-                         [k.overlay_key, "ซ่อน/โชว์คำตอบ"], [k.pob_sync_key, "ซิงค์ของ (อยู่ในเมือง)"]]
+                         [k.overlay_key, "ซ่อน/โชว์คำตอบ"], [k.pob_sync_key, "ซิงค์ของทันที (อยู่ในเมือง)"]]
     .map(([key, txt]) => `<div class="key"><kbd>${esc(key)}</kbd><span>${esc(txt)}</span></div>`).join("");
 
   if (!settingsLoaded) {
@@ -258,6 +266,8 @@ function render(d) {
     $("tts").checked = !!d.settings.tts_enabled;
     $("advisor").checked = d.settings.use_advisor !== false;
     $("ttsRate").value = d.settings.tts_rate || "+0%";
+    $("ttsVoice").value = d.settings.tts_voice || "th-TH-NiwatNeural";
+    $("autoSync").checked = d.settings.pob_auto_sync !== false;
     settingsLoaded = true;
   }
 }
@@ -280,7 +290,8 @@ function renderChars(list) {
 }
 
 function saveSettings() {
-  const body = {tts_enabled: $("tts").checked, tts_rate: $("ttsRate").value, use_advisor: $("advisor").checked};
+  const body = {tts_enabled: $("tts").checked, tts_rate: $("ttsRate").value, use_advisor: $("advisor").checked,
+                tts_voice: $("ttsVoice").value, pob_auto_sync: $("autoSync").checked};
   document.querySelectorAll("#settings input[data-key]").forEach(i => body[i.dataset.key] = i.value.trim());
   act("save", body);
 }

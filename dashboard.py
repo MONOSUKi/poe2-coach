@@ -23,7 +23,7 @@ BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
 CONFIG = BASE / "config.json"
 EDITABLE = {"active_character", "characters", "hidden_characters", "keep_claude_days", "talk_key", "snap_key", "overlay_key", "pob_sync_key", "my_characters", "client_log",
-            "answer_model", "advisor_model", "tts_enabled", "tts_rate", "use_advisor", "claude_mode", "pob_sync", "whisper_model"}
+            "answer_model", "advisor_model", "tts_enabled", "tts_rate", "tts_voice", "use_advisor", "claude_mode", "pob_sync", "pob_auto_sync", "whisper_model"}
 NEW_CONSOLE = 0x00000010
 NO_WINDOW = 0x08000000
 
@@ -208,7 +208,9 @@ class Dashboard:
                 state, detail = "ok", f"ซิงค์ล่าสุด {synced:%d/%m %H:%M}" + (f" · {last['summary']}" if last.get("summary") else "")
             out.append(self._step(
                 "pob", "ซิงค์ของผ่าน Path of Building", state, detail,
-                f"แอปเปิด PoB ดึงของให้เองตอนเปิดแอป และเมื่อกด {cfg.get('pob_sync_key', 'f11').upper()} ในเกม "
+                ("แอปเปิด PoB ดึงของให้เองตอนเปิดแอป และตอนเข้าเมืองหรือ Hideout หลังขึ้นเลเวลหรือทุก 10 นาที "
+                 if cfg.get("pob_auto_sync", True) else "แอปเปิด PoB ดึงของให้เองตอนเปิดแอป ")
+                + f"กด {cfg.get('pob_sync_key', 'f11').upper()} ในเกมเพื่อซิงค์ทันที "
                 "(ประมาณ 15 วินาที ทำตอนอยู่ในเมือง) ถ้าขึ้นว่ายังไม่ได้ล็อกอิน ให้กด เปิด PoB แล้วกด "
                 "Authorize with Path of Exile",
                 [{"id": "sync_pob", "label": "ซิงค์ตอนนี้"}, {"id": "open_pob", "label": "เปิด PoB"}]))

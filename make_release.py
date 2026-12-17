@@ -17,7 +17,7 @@ DIST = BASE / "dist"
 ROOT = "PoE2 Coach"
 REPO = "MONOSUKi/poe2-coach"   # GitHub repo whose releases hold the zip and latest.json
 
-FILES = ["assistant.py", "claude_driver.py", "dashboard.py", "pob_sync.py", "cleanup.py", "wait_for_capture.py",
+FILES = ["assistant.py", "claude_driver.py", "dashboard.py", "pob_sync.py", "gem_data.py", "cleanup.py", "wait_for_capture.py",
          "requirements.txt", "setup.bat", "start.bat", "README.md", "CLAUDE.md", "version.txt"]
 FOLDERS = ["web", "prompts", "python"]
 SKIP_PARTS = {"__pycache__"}

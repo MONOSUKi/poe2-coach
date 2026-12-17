@@ -309,6 +309,17 @@ class Driver:
             self.sent[str(f)] = mtime
             parts.append(f"=== {f.relative_to(BASE).as_posix()} (current version, already read for you) ===\n"
                          + f.read_text(encoding="utf-8").strip())
+        if parts:   # tiers, level requirements and Thai in-game names of the gems those files mention
+            try:
+                import gem_data
+                rows = gem_data.lines_for("\n".join(f.read_text(encoding="utf-8") for f in files))
+            except Exception:
+                rows = []
+            if rows:
+                parts.append("=== data/gems.md, the lines for this character's gems (rules at the top of that "
+                             "file: gem level N needs character level 1:1, 2:3, 3:6, 4:10, 5:14, 6:18, 7:22, 8:26, "
+                             "9:31, 10:36, 11:41, 12:46, 13:52, 14:58, 15:64, 16:66, 17:72, 18:78, 19:84, 20:90) ===\n"
+                             + "\n".join(rows))
         return "\n\n".join(parts)
 
     def quota_blocked(self) -> bool:
