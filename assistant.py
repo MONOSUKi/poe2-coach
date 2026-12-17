@@ -116,6 +116,7 @@ WHISPER_PROMPT = (
 _TS = r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) "
 LEVELUP_RE = re.compile(_TS + r".*\] : (.+) \((\w+)\) ขึ้นเลเวล (\d+) แล้ว")  # ts, name, class, level
 ZONE_RE = re.compile(_TS + r".*\[LOADING SCREEN\] \((.+?)\) Duration")
+PARTY_RE = re.compile(r".*\] : (.+) เข้าสู่ด่าน\s*$")  # another player entered your area (party member)
 AREA_RE = re.compile(_TS + r'.*Generating level (\d+) area "(\w+)"')
 _LOG_TAIL_BYTES = 4 * 1024 * 1024
 
@@ -191,6 +192,25 @@ def list_characters(configured: str = "", limit_bytes: int = 30_000_000) -> list
     except OSError:
         return []
     return sorted(chars.values(), key=lambda c: c["seen"], reverse=True)
+
+
+def party_names(configured: str = "", limit_bytes: int = 30_000_000) -> set[str]:
+    """Names of other players who have entered the player's area (party members) according to Client.txt."""
+    path = find_client_log(configured)
+    names: set[str] = set()
+    if not path:
+        return names
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - limit_bytes))
+            for raw in fh:
+                if "เข้าสู่ด่าน".encode() in raw:
+                    m = PARTY_RE.match(raw.decode("utf-8", "replace").rstrip("\r\n"))
+                    if m:
+                        names.add(m.group(1))
+    except OSError:
+        pass
+    return names
 
 
 def notes_file_for(name: str, cfg: dict) -> str:
@@ -366,6 +386,7 @@ class App:
         self.last_reply = 0.0
         self.visible = True
         self.pob_busy = threading.Lock()
+        self.party: set[str] | None = None   # other players seen entering the area (loaded on first need)
         self.pob_last: dict = {}
         self.last_question = ""
         self.last_reply_text = ""
@@ -863,13 +884,24 @@ class App:
         if m:
             names = self.cfg["my_characters"]
             if names and m.group(2) not in names:
-                return  # a party member levelled up, not the user's character
+                if self.party is None:
+                    self.party = party_names(self.cfg["client_log"])
+                if m.group(2) in self.party:
+                    return  # a party member levelled up, not the user's character
+                # never seen entering the area as another player: a character the player just made
+                print(f"[log] ตัวใหม่ของผู้เล่น: {m.group(2)}")
             level, cls = int(m.group(4)), m.group(3)
             if names and m.group(2) != self.cfg.get("active_character"):
                 # one of the player's own characters levelled up: they switched characters
                 self.set_active_character(m.group(2), sync=False)
             self.send_event("level_up", {"level": level, "cls": cls, "who": m.group(2)},
                             f"ขึ้นเลเวล {level} แล้ว ให้ Claude ดูว่ามีอะไรต้องทำ")
+            return
+        m = PARTY_RE.match(line)
+        if m:
+            if self.party is None:
+                self.party = party_names(self.cfg["client_log"])
+            self.party.add(m.group(1))
             return
         m = AREA_RE.match(line)
         if m:
