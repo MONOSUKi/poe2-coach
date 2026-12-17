@@ -1004,9 +1004,14 @@ class App:
         self.remember_character(name, cls=found.get("cls", ""))
         notes = CHARACTERS / notes_file_for(name, self.cfg)
         if not notes.exists():
-            notes.write_text(
-                f"# {name} ({found.get('cls', '?')})\n\nสร้างเมื่อ {datetime.now():%Y-%m-%d} ตอนผู้เล่นเลือกตัวนี้ในแอป "
-                "ยังไม่มีข้อมูล Claude จะจดเป้าหมายบิว ของที่ใส่ และสิ่งที่ตกลงกันไว้ที่นี่\n", encoding="utf-8")
+            text = (f"# {name} ({found.get('cls', '?')})\n\nสร้างเมื่อ {datetime.now():%Y-%m-%d} ตอนผู้เล่นเลือกตัวนี้ในแอป "
+                    "Claude จะจดเป้าหมายบิว ของที่ใส่ และสิ่งที่ตกลงกันไว้ที่นี่\n")
+            # a build plan written before the character existed goes to the first new character picked
+            plan = CHARACTERS / "next-build.md"
+            if plan.exists():
+                text += "\n" + plan.read_text(encoding="utf-8")
+                plan.unlink()
+            notes.write_text(text, encoding="utf-8")
         if self.driver:
             self.driver.session_id = None   # don't mix the old character's conversation in
         self.status(f"🎮 เล่นตัว {name} แล้ว")
